@@ -2,3 +2,4 @@
 streamlit
 ollama
 gTTS
+google-genai
