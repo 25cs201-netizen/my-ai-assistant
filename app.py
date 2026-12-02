@@ -1,12 +1,10 @@
 
 import streamlit as st
-import ollama
 import os
 from google import genai
 from google.genai import types
 from gtts import gTTS
 from io import BytesIO
-from datetime import datetime
 import uuid
 
 # ==========================================
@@ -20,14 +18,18 @@ st.set_page_config(
     initial_sidebar_state="expanded"
 )
 
+# ==========================================
+# AI CONFIGURATION
+# ==========================================
+
 SYSTEM_PROMPT = """
 You are My AI Assistant.
 Give helpful, accurate and understandable answers.
 Use simple language, examples and headings when useful.
 """
 
-GEMINI_MODEL = "gemini-3.8-flash"
-OLLAMA_MODEL = "llama3.2:1b"
+GEMINI_MODEL = "gemini-2.5-flash"
+
 
 # ==========================================
 # API KEY
@@ -41,6 +43,7 @@ def get_gemini_key():
 
 
 GEMINI_API_KEY = get_gemini_key()
+
 
 # ==========================================
 # CUSTOM CSS
@@ -187,6 +190,7 @@ hr {
 </style>
 """, unsafe_allow_html=True)
 
+
 # ==========================================
 # SESSION STATE
 # ==========================================
@@ -230,78 +234,49 @@ def get_active_chat():
 
 
 # ==========================================
-# AI RESPONSE FUNCTION
+# GEMINI AI RESPONSE
 # ==========================================
 
 def generate_ai_response(messages):
 
-    # ONLINE VERSION - GEMINI
-
-    if GEMINI_API_KEY:
-
-        client = genai.Client(
-            api_key=GEMINI_API_KEY
+    if not GEMINI_API_KEY:
+        raise RuntimeError(
+            "Gemini API key is missing. "
+            "Add GEMINI_API_KEY in Streamlit Secrets."
         )
 
-        contents = []
+    client = genai.Client(
+        api_key=GEMINI_API_KEY
+    )
 
-        for message in messages:
+    contents = []
 
-            contents.append({
-                "role": (
-                    "user"
-                    if message["role"] == "user"
-                    else "model"
-                ),
-                "parts": [
-                    {"text": message["content"]}
-                ]
-            })
+    for message in messages:
 
-        try:
+        contents.append({
+            "role": (
+                "user"
+                if message["role"] == "user"
+                else "model"
+            ),
+            "parts": [
+                {"text": message["content"]}
+            ]
+        })
 
-            response = client.models.generate_content_stream(
-                model=GEMINI_MODEL,
-                contents=contents,
-                config=types.GenerateContentConfig(
-                    system_instruction=SYSTEM_PROMPT,
-                    max_output_tokens=1024
-                )
-            )
-
-            for chunk in response:
-
-                if chunk.text:
-                    yield chunk.text
-
-        finally:
-            client.close()
-
-    # WINDOWS VERSION - OLLAMA
-
-    else:
-
-        response = ollama.chat(
-            model=OLLAMA_MODEL,
-            messages=[
-                {
-                    "role": "system",
-                    "content": SYSTEM_PROMPT
-                },
-                *messages
-            ],
-            stream=True,
-            options={
-                "num_predict": 1024
-            }
+    response = client.models.generate_content_stream(
+        model=GEMINI_MODEL,
+        contents=contents,
+        config=types.GenerateContentConfig(
+            system_instruction=SYSTEM_PROMPT,
+            max_output_tokens=1024
         )
+    )
 
-        for chunk in response:
+    for chunk in response:
 
-            content = chunk["message"]["content"]
-
-            if content:
-                yield content
+        if chunk.text:
+            yield chunk.text
 
 
 # ==========================================
@@ -355,9 +330,11 @@ with st.sidebar:
     )
 
     if GEMINI_API_KEY:
-        st.caption("AI Model: Gemini")
+        st.success("AI Model: Gemini")
     else:
-        st.caption("AI Model: Ollama llama3.2:1b")
+        st.error("Gemini API key missing")
+
+    st.caption("Model: " + GEMINI_MODEL)
 
     st.divider()
 
@@ -395,7 +372,9 @@ if not chat["messages"]:
     )
 
 
+# ==========================================
 # DISPLAY PREVIOUS MESSAGES
+# ==========================================
 
 for message in chat["messages"]:
 
@@ -408,7 +387,7 @@ for message in chat["messages"]:
 
 
 # ==========================================
-# BOTTOM MESSAGE INPUT
+# MESSAGE INPUT
 # ==========================================
 
 prompt = st.chat_input(
@@ -436,6 +415,8 @@ if prompt:
         st.markdown(prompt)
 
     with st.chat_message("assistant"):
+
+        st.markdown("🤖 **AI Assistant**")
 
         try:
 
@@ -475,20 +456,23 @@ if prompt:
                             format="audio/mp3"
                         )
 
-                    except Exception:
-                        st.info("Voice response unavailable.")
+                    except Exception as voice_error:
+                        st.info(
+                            "Voice response unavailable: "
+                            + str(voice_error)
+                        )
+
+            else:
+                st.warning("Gemini returned an empty response.")
 
         except Exception as e:
 
             st.error("Unable to generate a response.")
 
-            if GEMINI_API_KEY:
-                st.info("Check your Gemini API key and model access.")
-            else:
-                st.info(
-                    "Make sure Ollama is running and "
-                    "llama3.2:1b is installed."
-                )
+            st.info(
+                "Please check your Gemini API key, "
+                "model access, API quota and internet connection."
+            )
 
             st.code(str(e))
 
